@@ -13,6 +13,7 @@ A regra que orienta o que e ERRO e o que e AVISO:
 Nao precisa de dependencia externa. Python 3.8+.
 """
 import os, re, sys, json, glob, html, collections, datetime, unicodedata, xml.dom.minidom
+import trava_avaliacoes
 
 # ---------------------------------------------------------------- configuracao
 DOMINIO = "https://missaocantonfair.com"
@@ -51,6 +52,14 @@ TIPOS_ORG = {"Organization", "LocalBusiness", "TravelAgency", "Corporation", "Tr
 # o que protege o site mora no repositorio. Casa sobre o TEXTO da pagina (sem
 # tags, entidades resolvidas), inclusive o que esta dentro do JSON-LD.
 FRASES_PROIBIDAS = [
+    # 24/12/2026: a isencao de visto foi prorrogada em 01/12/2026 e este site passou 23 dias dizendo o prazo velho.
+    # Frase que tambem traz 2028 esta contando a prorrogacao, e passa.
+    (r"(visto|isen[cç][aã]o)(?![^.]{0,300}2028)[^.]{0,160}(31 de dezembro de 2026|31[/.]12[/.](20)?26|(fim|final) de 2026|at[eé] dezembro de 2026)"
+     r"|(31 de dezembro de 2026|31[/.]12[/.](20)?26|(fim|final) de 2026|at[eé] dezembro de 2026)(?![^.]{0,300}2028)[^.]{0,160}(sem visto|isen[cç][aã]o)"
+     r"|prorroga[cç][aã]o ainda n[aã]o",
+     "a isencao de visto da China vale ate 31/12/2028 (aviso do MRE da China de 01/12/2026)."),
+    (r"(avalia[cç](ão|ao|[oõ]es)|depoimentos?|relatos?)( nominais| reais)?( e)? verificad[ao]s?\b",
+     "nao ha prova de verificacao das avaliacoes. Escrever 'avaliacoes no Google'."),
     # 18/11/2026 (copiada do validar.py do amoembarque.com): na Canton Fair de outubro de 2026 os clientes
     # da AMO foram em viagens individuais; nao houve grupo da AMO (fatos-canonicos 2.1, 16/11/2026).
     (r"miss(ão|ao|ões|oes)[^.?!<]{0,40}\b(outubro|out\.?/?) ?(de )?2026"
@@ -94,7 +103,7 @@ FRASES_PROIBIDAS = [
     (r"Serafim Enoss", "grafia do aeroporto: o equipamento publico e 'Serafin Enoss Bertaso', com N "
                        "(fatos canonicos, 27/07/2026)."),
     (r"(?<!n[aã]o [eé] )necess[aá]rio visto chin[eê]s|isen[cç][aã]o bilateral de visto",
-     "China: a isencao e unilateral chinesa, sem visto ate 31/12/2026 (registro de documentacao)."),
+     "China: a isencao e unilateral chinesa, sem visto ate 31/12/2028 (aviso do MRE da China de 01/12/2026)."),
     (r"M[eé]xico n[aã]o exige visto|Canc[uú]n sem visto|entrada m[uú]ltipla no e-?visa",
      "Mexico exige visto; o e-Visa e de entrada unica e so por via aerea (registro de documentacao)."),
     (r"AMO emite (o )?visto|garantimos o visto|a AMO garante o visto",
@@ -121,8 +130,9 @@ FRASES_PROIBIDAS = [
 # Fatos que vencem. Quando a data passa, o texto fica errado no ar sozinho.
 # (descricao, data de validade publicada pela fonte, regex que acha a afirmacao)
 FATOS_COM_PRAZO = [
-    ("isencao de visto da China para brasileiros (Embaixada da China no Brasil)",
-     datetime.date(2026, 12, 31),
+    # Prorrogada em 01/12/2026: https://cs.mfa.gov.cn/zyxx/202612/t20261201_12070696.html (relida em 24/12/2026)
+    ("isencao de visto da China para brasileiros (Ministerio das Relacoes Exteriores da China)",
+     datetime.date(2028, 12, 31),
      r"China[^.]{0,80}(sem visto|isen[cç][aã]o de visto)|(sem visto|isen[cç][aã]o de visto)[^.]{0,80}China"),
 ]
 PRAZO_AVISO_DIAS = 90
@@ -397,6 +407,10 @@ def main():
         if achado:
             erro(p, "emoji encontrado (%r). A marca usa icones proprios, nunca emoji." % achado.group(0))
 
+        # --- avaliacoes de clientes ------------------------------------------
+        for _p in trava_avaliacoes.conferir(s):
+            erro(p, _p)
+
         # --- frases proibidas (fatos canonicos) ------------------------------
         _txt = texto_corrido(s)
         for _re, _motivo in FRASES_PROIBIDAS:
@@ -648,6 +662,8 @@ def main():
             if _m:
                 erro(_arq, "frase proibida %r: %s" % (_m.group(0), _motivo))
         if _arq == "llms.txt":
+            for _p in trava_avaliacoes.conferir(_tl, pagina=False):
+                erro(_arq, _p)
             for _desc, _ate, _rp in FATOS_COM_PRAZO:
                 if re.search(_rp, _tl, re.I):
                     paginas_com_prazo[_desc].append("llms.txt")
